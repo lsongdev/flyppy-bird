@@ -10,9 +10,9 @@ try { best = Number(localStorage.getItem(storeKey)) || 0; } catch {}
 let game = newFlight(), mode = 'ready', last = 0, accumulated = 0, raf = 0;
 const fixed = 1 / 120;
 const sky = context.createLinearGradient(0, 0, 0, FLOOR);
-sky.addColorStop(0, '#7fbbb1');
-sky.addColorStop(.63, '#b2d7c1');
-sky.addColorStop(1, '#f4d7a5');
+sky.addColorStop(0, '#3286b8');
+sky.addColorStop(.55, '#93ced7');
+sky.addColorStop(1, '#ffe6a6');
 
 function paintHUD() {
   scoreEl.textContent = game.score;
@@ -26,7 +26,7 @@ function setMode(next) {
   pause.firstElementChild.textContent = mode === 'pause' ? '▶' : 'Ⅱ';
   pause.setAttribute('aria-label', mode === 'pause' ? 'Resume' : 'Pause');
   const stateText = {
-    ready: ['Ready to fly?', 'Tap the sky or press Space', 'Start flight'],
+    ready: ['Ready to fly?', 'Fly through the gaps.', 'Start flight'],
     pause: ['Flight paused', 'Take your time', 'Resume'],
     over: ['Flight over', `Score ${game.score} · Best ${best}`, 'Try again'],
   }[mode];
@@ -68,56 +68,81 @@ function ellipse(x, y, rx, ry, fill) {
   context.ellipse(x, y, rx, ry, 0, 0, 2 * Math.PI);
   context.fill();
 }
+function cloud(x, y, size) {
+  const g = context;
+  g.save();
+  g.translate(x, y); g.scale(size, size);
+  g.fillStyle = '#f7f3d9bf';
+  g.beginPath();
+  g.moveTo(-34, 10);
+  g.bezierCurveTo(-36,-4,-24,-7,-15,-4);
+  g.bezierCurveTo(-12,-20,5,-22,16,-10);
+  g.bezierCurveTo(29,-15,41,-2,41,9);
+  g.closePath();
+  g.fill();
+  g.restore();
+}
 function landscape() {
   const g = context;
   g.fillStyle = sky;
   g.fillRect(0, 0, WIDTH, HEIGHT);
-  ellipse(234, 85, 35, 35, '#ffe0a7');
-  for (const [i, y, width] of [[0, 98, 48], [1, 147, 32], [2, 195, 44], [3, 63, 37]]) {
-    const x = ((28 + 98 * i - game.distance * (.12 + .025 * i)) % 430 + 430) % 430 - 44;
-    ellipse(x, y, width, 10, '#fff6dd95');
-    ellipse(x + 10, y - 6, width * .45, 13, '#fff4ddaa');
+  ellipse(245, 93, 54, 54, '#fff4c52b');
+  ellipse(245, 93, 39, 39, '#ffe7a2');
+  for (const [i,y,size] of [[0,80,.9],[1,205,.7],[2,129,1.1],[3,53,.47]]) {
+    const x = ((28 + 105 * i - game.distance * (.12 + .025 * i)) % 430 + 430) % 430 - 35;
+    cloud(x, y, size);
   }
-  for (const [k, fill, y] of [[.17,'#568f8580',394],[.29,'#39776e',438]]) {
+  for (const [rate, fill, bottom, rise, width] of [[.15,'#77abb0',428,116,123],[.25,'#4d9898',451,72,97]]) {
     g.fillStyle = fill;
-    for (let i = -1; i < 4; i++) {
-      const x = i * 116 - ((game.distance * k) % 116);
-      g.beginPath();
-      g.moveTo(x-14, FLOOR);
-      g.bezierCurveTo(x+28,y-80,x+43,y-72,x+85,y-15);
-      g.quadraticCurveTo(x+112,y+22,x+143,FLOOR);
-      g.closePath();
-      g.fill();
+    g.beginPath();
+    g.moveTo(-130, FLOOR);
+    for (let i=-1; i<6; i++) {
+      const x=i*width - game.distance*rate%width;
+      g.lineTo(x,bottom);
+      g.bezierCurveTo(x+width*.18,bottom-rise*.24,x+width*.26,bottom-rise,x+width*.47,bottom-rise);
+      g.bezierCurveTo(x+width*.68,bottom-rise,x+width*.8,bottom-rise*.2,x+width,bottom);
     }
+    g.lineTo(550,FLOOR); g.closePath(); g.fill();
   }
-  g.fillStyle = '#2e5b56'; g.fillRect(0, FLOOR, WIDTH, HEIGHT-FLOOR);
-  g.fillStyle = '#fff2bd'; g.fillRect(0, FLOOR, WIDTH, 3);
-  g.fillStyle = '#e6af6e';
-  for (let x = -game.distance % 22; x < WIDTH; x += 22) g.fillRect(x,FLOOR+12,10,3);
+  g.fillStyle = '#204c62'; g.fillRect(0,FLOOR,WIDTH,HEIGHT-FLOOR);
+  g.fillStyle = '#fff0ba'; g.fillRect(0,FLOOR,WIDTH,3);
+  g.fillStyle = '#6ab1a7';
+  for (let x = -game.distance % 22; x < WIDTH; x += 22) {
+    g.beginPath(); g.moveTo(x,FLOOR+17); g.lineTo(x+7,FLOOR+9);
+    g.lineTo(x+14,FLOOR+9); g.lineTo(x+7,FLOOR+17); g.closePath(); g.fill();
+  }
 }
 function obstacle(pipe) {
   const g = context;
-  const top = pipe.center - pipe.gap / 2, bottom = pipe.center + pipe.gap / 2;
   const x = pipe.x, w = PIPE_WIDTH;
-  for (const [y, height, cap] of [[0, top, top-14],[bottom,FLOOR-bottom,bottom]]) {
-    g.fillStyle = '#27695f'; g.fillRect(x,y,w,height);
-    g.fillStyle = '#80b78c'; g.fillRect(x+5,y,w-10,height);
-    g.fillStyle = '#a2c99b'; g.fillRect(x+10,y,7,height);
-    g.fillStyle = '#27695f'; g.fillRect(x,cap,w,14);
-    g.fillStyle = '#a2c99b'; g.fillRect(x+3,cap+3,w-6,8);
+  const top = pipe.center - pipe.gap / 2, bottom = pipe.center + pipe.gap / 2;
+  // Cap stays inside the same x bounds as collision detection.
+  for (const [y, height, cap] of [[0,top,top-16],[bottom,FLOOR-bottom,bottom]]) {
+    g.fillStyle = '#1d5365'; g.fillRect(x+4,y,w-8,height);
+    g.fillStyle = '#39aa88'; g.fillRect(x+7,y,w-14,height);
+    g.fillStyle = '#63c9a0'; g.fillRect(x+11,y,8,height);
+    g.fillStyle = '#278778'; g.fillRect(x+w-15,y,8,height);
+    g.fillStyle = '#1d5365'; g.beginPath(); g.roundRect(x,cap,w,16,3); g.fill();
+    g.fillStyle = '#6fd09e'; g.beginPath(); g.roundRect(x+3,cap+3,w-6,9,2); g.fill();
   }
 }
 function bird() {
   const g = context;
+  const preview = mode === 'ready';
   g.save();
-  g.translate(BIRD_X, game.y);
-  g.rotate(Math.max(-.35, Math.min(.7, game.vy / 470)));
-  ellipse(0, 1, 16, 13, '#78412e');
-  ellipse(0, 0, 14, 11, '#ffd575');
-  ellipse(-7, 3, 8, 5, '#f5a257');
-  ellipse(7, -4, 6, 6, '#fff9db');
-  ellipse(9, -4, 2.4, 3, '#243d47');
-  g.beginPath(); g.moveTo(11,0); g.lineTo(23,5); g.lineTo(11,8); g.closePath(); g.fillStyle='#e9874c'; g.fill();
+  g.translate(preview ? WIDTH/2 : BIRD_X, preview ? 211 : game.y);
+  g.rotate(preview ? -.13 : Math.max(-.35, Math.min(.7, game.vy / 470)));
+  if (preview) g.scale(2.05,2.05);
+  ellipse(0,1,17,13,'#214259');
+  ellipse(0,0,14.5,10.5,'#ffd36f');
+  ellipse(-3,-6,8,3,'#ffe993');
+  ellipse(-8,3,8,5.5,'#e88843');
+  ellipse(-8,2,6.5,4,'#f6ae54');
+  ellipse(7,-4,6.7,6.7,'#fff9dc');
+  ellipse(10,-4,2.6,3.6,'#223e51');
+  ellipse(10,-5,1,1,'#fff');
+  g.beginPath(); g.moveTo(12,0); g.lineTo(23,5); g.lineTo(12,8); g.closePath();
+  g.fillStyle='#ed9351'; g.fill(); g.strokeStyle='#214259'; g.lineWidth=1.6; g.lineJoin='round'; g.stroke();
   g.restore();
 }
 function draw() { landscape(); game.pipes.forEach(obstacle); bird(); }
@@ -141,8 +166,15 @@ function frame(now) {
 action.addEventListener('click', playInput);
 pause.addEventListener('click', togglePause);
 arena.addEventListener('pointerdown', event => {
-  if (event.isPrimary && event.button === 0 && !event.target.closest('button')) playInput();
+  if (event.pointerType !== 'touch' && event.isPrimary && event.button === 0 && !event.target.closest('button')) playInput();
 });
+// Safari can interpret rapid uncancelled taps as a zoom gesture. Consume real
+// single-finger touch starts on the playfield, not on controls or the page.
+arena.addEventListener('touchstart', event => {
+  if (event.touches.length !== 1 || event.target.closest('button')) return;
+  if (event.cancelable) event.preventDefault();
+  playInput();
+}, { passive: false });
 window.addEventListener('keydown', event => {
   if (event.repeat || event.altKey || event.metaKey || event.ctrlKey) return;
   if (['Space', 'ArrowUp'].includes(event.code) && !event.target.closest?.('button')) {
